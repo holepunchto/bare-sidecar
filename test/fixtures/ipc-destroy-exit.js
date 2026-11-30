@@ -1,7 +1,9 @@
-Bare.IPC.on('close', () => {
+Bare.exitCode = 3
+
+Bare.on('exit', () => {
   const deadline = Date.now() + 500
 
   while (Date.now() < deadline);
+})
 
-  Bare.exit(3)
-}).destroy()
+Bare.IPC.destroy()

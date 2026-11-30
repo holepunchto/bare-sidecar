@@ -1,6 +1,4 @@
-import URL from 'bare-url'
-import Pipe from 'bare-pipe'
-import { Duplex, DuplexEvents } from 'bare-stream'
+import { Duplex, DuplexEvents, Readable, Writable } from 'bare-stream'
 
 interface SidecarEvents extends DuplexEvents {
   exit: [code: number | null, signalCode: string | null]
@@ -17,7 +15,7 @@ interface SidecarOptions {
   detached?: boolean
   /**
    * How to set up standard input, output, and error of the underlying process, either for all
-   * three at once or per stream (default `'pipe'`). Piped output must be read, or the sidecar
+   * three at once or per stream (default `'inherit'`). Piped output must be read, or the sidecar
    * will block once the pipe buffer fills.
    */
   stdio?: SidecarStdio | [stdin?: SidecarStdio, stdout?: SidecarStdio, stderr?: SidecarStdio]
@@ -25,11 +23,11 @@ interface SidecarOptions {
 
 interface Sidecar<M extends SidecarEvents = SidecarEvents> extends Duplex<M> {
   /** The writable standard input stream of the underlying process. */
-  readonly stdin: Pipe | null
+  readonly stdin: Writable | null
   /** The readable standard output stream of the underlying process. */
-  readonly stdout: Pipe | null
+  readonly stdout: Readable | null
   /** The readable standard error stream of the underlying process. */
-  readonly stderr: Pipe | null
+  readonly stderr: Readable | null
 
   /**
    * Send `signal` to the underlying process, such as `'SIGKILL'` to force down a sidecar that
@@ -46,7 +44,8 @@ declare class Sidecar<M extends SidecarEvents = SidecarEvents> extends Duplex<M>
 
   /**
    * @param entry - Path or `file:` URL of the module the sidecar process runs, typically resolved
-   * with `require.resolve()` or `import.meta.resolve()`.
+   * with `require.resolve()` or `import.meta.resolve()`. A relative path is resolved against the
+   * working directory of the sidecar process.
    * @param args - Additional command-line arguments passed to the process (default `[]`).
    * @param opts - Spawn options, see `SidecarOptions`.
    */
@@ -54,11 +53,6 @@ declare class Sidecar<M extends SidecarEvents = SidecarEvents> extends Duplex<M>
   constructor(entry: string | URL, opts?: SidecarOptions)
 }
 
-/**
- * Spawn a bundled Bare runtime running `entry` and return a `Sidecar`. `entry` is the path or
- * `file:` URL of the module to run, typically resolved with `require.resolve()`. `args` is an array of additional
- * command line arguments passed to the process. `options` controls how the process is spawned.
- */
 declare namespace Sidecar {
   export {
     type SidecarEvents,

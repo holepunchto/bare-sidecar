@@ -31,12 +31,14 @@ In the sidecar entry (`entry.js`), the IPC channel is available as a stream on `
 Bare.IPC.on('data', (data) => Bare.IPC.write(data))
 ```
 
+The process exits on its own once `Bare.IPC` closes, which happens when either side ends the connection or the application exits without closing it.
+
 ### Versions
 
 `Sidecar.versions` holds the versions of the components bundled with the sidecar, such as the Bare runtime:
 
 ```js
-Sidecar.versions.bare // '1.36.2'
+Sidecar.versions.bare
 ```
 
 The same versions are available as JSON from `bare-sidecar/versions`.

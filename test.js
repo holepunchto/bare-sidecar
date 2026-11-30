@@ -92,6 +92,37 @@ test('destroy waits for the process to exit', { skip: isWindows }, (t) => {
     })
 })
 
+test('slow reader receives all data', (t) => {
+  t.plan(1)
+
+  const sidecar = new Sidecar(require.resolve('./test/fixtures/flood'))
+
+  let received = 0
+
+  sidecar
+    .on('data', (data) => {
+      received += data.length
+    })
+    .on('end', () => t.is(received, 256 * 4096))
+    .pause()
+
+  setTimeout(() => sidecar.resume(), 500)
+})
+
+test('data is readable after exit', (t) => {
+  t.plan(2)
+
+  const sidecar = new Sidecar(require.resolve('./test/fixtures/end'))
+
+  sidecar
+    .on('exit', () => {
+      setTimeout(() => {
+        sidecar.on('data', (data) => t.is(data.toString(), 'Hello world'))
+      }, 100)
+    })
+    .on('close', () => t.pass('closed'))
+})
+
 test('exit with unread data', (t) => {
   t.plan(3)
 
@@ -151,6 +182,34 @@ test('exit on ipc destroy', (t) => {
     .on('close', () => t.pass('closed'))
 })
 
+test('exit on end', (t) => {
+  t.plan(3)
+
+  const sidecar = new Sidecar(require.resolve('./test/fixtures/sleep'))
+
+  sidecar
+    .on('exit', (code, status) => {
+      t.is(code, 0)
+      t.is(status, null)
+    })
+    .on('close', () => t.pass('closed'))
+    .end()
+})
+
+test('exit on end with an ipc close listener', (t) => {
+  t.plan(3)
+
+  const sidecar = new Sidecar(require.resolve('./test/fixtures/close-listener'))
+
+  sidecar
+    .on('exit', (code, status) => {
+      t.is(code, 0)
+      t.is(status, null)
+    })
+    .on('close', () => t.pass('closed'))
+    .end()
+})
+
 test('stdio ignore does not block on large output', (t) => {
   t.plan(3)
 
@@ -167,6 +226,18 @@ test('stdio ignore does not block on large output', (t) => {
     .write('Hello world')
 })
 
+test('stdio is inherited by default', (t) => {
+  t.plan(4)
+
+  const sidecar = new Sidecar(require.resolve('./test/fixtures/sleep'))
+
+  t.is(sidecar.stdin, null)
+  t.is(sidecar.stdout, null)
+  t.is(sidecar.stderr, null)
+
+  sidecar.on('close', () => t.pass('closed')).destroy()
+})
+
 test('stdio per stream', (t) => {
   t.plan(4)
 
@@ -176,7 +247,7 @@ test('stdio per stream', (t) => {
 
   t.is(sidecar.stdin, null)
   t.ok(sidecar.stdout)
-  t.ok(sidecar.stderr)
+  t.is(sidecar.stderr, null, 'inherited by default')
 
   sidecar.on('close', () => t.pass('closed')).destroy()
 })
