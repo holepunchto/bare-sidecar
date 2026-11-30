@@ -1,6 +1,6 @@
 const { spawn } = require('child_process')
 const { fileURLToPath } = require('url')
-const { Duplex } = require('bare-stream')
+const { Duplex, isEnded, isFinished } = require('bare-stream')
 const bare = require('./lib/bare')
 
 module.exports = class Sidecar extends Duplex {
@@ -12,28 +12,30 @@ module.exports = class Sidecar extends Duplex {
       args = []
     }
 
-    super()
-
     if (typeof entry !== 'string') entry = fileURLToPath(entry)
 
-    let { stdio = 'pipe' } = opts
+    let { stdio = 'inherit' } = opts
 
     if (typeof stdio === 'string') stdio = [stdio, stdio, stdio]
 
-    stdio = [0, 1, 2].map((i) => stdio[i] || 'pipe')
+    stdio = [0, 1, 2].map((i) => stdio[i] || 'inherit')
 
-    this._exited = false
-
-    this._process = spawn(bare, [entry, ...args], {
+    const subprocess = spawn(bare, [entry, ...args], {
       detached: opts.detached,
       stdio: [...stdio, 'overlapped']
     })
 
-    this._process.on('exit', this._onexit.bind(this)).on('close', this._onclose.bind(this))
+    super({ eagerOpen: true })
 
-    const ipc = this._process.stdio[3]
+    this._process = subprocess
+      .on('exit', this._onexit.bind(this))
+      .on('close', this._onclose.bind(this))
+      .on('error', this._onerror.bind(this))
 
-    this._ipc = ipc.on('end', this._onend.bind(this)).on('error', this._onerror.bind(this))
+    this._ipc = this._process.stdio[3]
+      .on('data', this._ondata.bind(this))
+      .on('end', this._onend.bind(this))
+      .on('error', this._onerror.bind(this))
   }
 
   get stdin() {
@@ -53,10 +55,7 @@ module.exports = class Sidecar extends Duplex {
   }
 
   _read() {
-    const data = this._ipc.read()
-
-    if (data) this.push(data)
-    else this._ipc.once('data', (data) => this.push(data))
+    this._ipc.resume()
   }
 
   _write(chunk, encoding, cb) {
@@ -67,26 +66,41 @@ module.exports = class Sidecar extends Duplex {
     })
   }
 
-  _destroy(err, cb) {
-    if (this._exited) return cb(err)
+  _final(cb) {
+    this._ipc.end()
 
-    this._process.once('exit', () => cb(err)).kill()
+    cb(null)
+  }
+
+  _destroy(err, cb) {
+    const { exitCode, signalCode } = this._process
+
+    if (exitCode !== null || signalCode !== null) return cb(err)
+
+    this._process.once('exit', () => cb(err))
+
+    // The process exits on its own once the IPC connection has closed.
+    if (!isEnded(this) || !isFinished(this)) this.kill()
   }
 
   _onexit(code, status) {
-    this._exited = true
-
     this.emit('exit', code, status)
   }
 
   _onclose() {
-    this.destroy()
+    if (isEnded(this)) return this.destroy()
+
+    // Let any unread data from the process drain before closing.
+    this.once('end', () => this.destroy()).push(null)
+  }
+
+  _ondata(data) {
+    if (this.push(data) === false) this._ipc.pause()
   }
 
   _onend() {
-    this._ipc.end()
-
     this.push(null)
+    this.end()
   }
 
   _onerror(err) {
