@@ -38,7 +38,7 @@ The process exits on its own once `Bare.IPC` closes, which happens when either s
 `Sidecar.versions` holds the versions of the components bundled with the sidecar, such as the Bare runtime:
 
 ```js
-Sidecar.versions.bare // '1.36.2'
+Sidecar.versions.bare
 ```
 
 The same versions are available as JSON from `bare-sidecar/versions`.
